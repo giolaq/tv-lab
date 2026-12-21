@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""Use a checkout's virtual environment or let uv supply run dependencies."""
+
+import os
+from pathlib import Path
+import shutil
+import sys
+
+root = Path(__file__).resolve().parent
+if sys.argv[1:2] == ["run"] and not any(x in sys.argv for x in ("-h", "--help")):
+    python = root / ".venv/bin/python"
+    if python.exists() and Path(sys.executable) != python:
+        os.execv(str(python), [str(python), str(root / "tvlab"), *sys.argv[1:]])
+    try:
+        from importlib.util import find_spec
+
+        if sys.version_info < (3, 11) or not all(
+            find_spec(m) for m in ("mcp", "PIL", "zstandard")
+        ):
+            raise ImportError
+    except ImportError:
+        if not shutil.which("uv"):
+            sys.exit("Install uv or run python3 -m pip install -r requirements.txt")
+        os.execvp(
+            "uv",
+            [
+                "uv",
+                "run",
+                "--no-project",
+                "--python",
+                "3.12",
+                "--with-requirements",
+                str(root / "requirements.txt"),
+                str(root / "tvlab_cli.py"),
+                *sys.argv[1:],
+            ],
+        )
+
+from tvlab_cli import entry
+
+entry()

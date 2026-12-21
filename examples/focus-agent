@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Reference adapter. Uses MCP, pixel comparisons and no model or paid API."""
+
+import asyncio
+import base64
+import io
+import json
+import sys
+from pathlib import Path
+
+server = json.loads(Path(sys.argv[1]).read_text())["mcpServers"]["tvlab"]
+if sys.executable != server["command"]:
+    import os
+
+    os.execv(server["command"], [server["command"], *sys.argv])
+
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+from PIL import Image, ImageChops
+
+
+async def test():
+    async with (
+        stdio_client(StdioServerParameters(**server)) as (reader, writer),
+        ClientSession(reader, writer) as client,
+    ):
+        await client.initialize()
+
+        async def tool(name, **kwargs):
+            result = await client.call_tool(name, kwargs)
+            if result.isError:
+                raise RuntimeError(result.content[0].text)
+            return result.content[0]
+
+        async def screen():
+            frame = await tool("screenshot")
+            return (
+                Image.open(io.BytesIO(base64.b64decode(frame.data)))
+                .convert("L")
+                .resize((160, 90))
+            )
+
+        def delta(a, b):
+            return sum(ImageChops.difference(a, b).histogram()[20:])
+
+        await tool("status")
+        before = await screen()
+        await tool("press", key="right")
+        await asyncio.sleep(1)
+        moved = await screen()
+        await tool("press", key="left")
+        await asyncio.sleep(1)
+        restored = await screen()
+        change, residual = delta(before, moved), delta(before, restored)
+        return {
+            "passed": change > 50 and residual < change,
+            "summary": f"Right changed {change} pixels. After Left, {residual} differ from the initial frame.",
+        }
+
+
+print(json.dumps(asyncio.run(test())))

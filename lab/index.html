@@ -1,0 +1,74 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>TV Lab · Vega</title>
+<style>
+*{box-sizing:border-box}body{background:#0c0e12;color:#f3f5f8;font:15px system-ui;margin:0}
+main{width:min(94%,1320px);margin:auto}header,.row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header{padding:26px 0;border-bottom:1px solid #2a2d35}b{font-size:22px;letter-spacing:-1px}
+small,#mode{color:#97f4c8;font:600 12px monospace;letter-spacing:1px}#mode{margin-left:auto}
+h1{font-size:clamp(26px,3vw,40px);letter-spacing:-1.5px;margin:28px 0 20px}
+section{display:grid;grid-template-columns:minmax(0,1fr) 268px;gap:22px}
+article,aside{background:#16191f;border:1px solid #2b3039;border-radius:18px;padding:20px}
+article{margin-top:20px}#screen{width:100%;aspect-ratio:16/10;object-fit:contain;background:#040506;border-radius:12px;display:block}
+aside{text-align:center;align-self:start}h2{font-size:16px;margin:0 0 18px;text-align:left}
+button,input,.file{background:#262b34;border:1px solid #353b46;color:inherit;padding:12px 14px;border-radius:10px;font:600 14px system-ui}
+button,.file{cursor:pointer}button:hover,.file:hover{background:#363d49}button:active,.hit{transform:scale(.95);background:#457060}
+button:disabled,input:disabled{opacity:.5;cursor:default}.primary{background:#97f4c8;color:#0e2820}.primary:hover{background:#bafadd}
+.pad,.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.pad{background:#252a33;border-radius:50%;aspect-ratio:1;padding:12px;margin-bottom:18px;gap:0}
+.pad button{border:0;border-radius:50%;font-size:23px;padding:0}.pad .primary{font-size:17px}
+.keys button{padding:12px 2px;font-size:13px}p,pre{color:#adb5c4;font-size:13px;line-height:1.6}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto}
+input{min-width:160px;flex:1;background:#101216}a{color:#98efc7}footer{margin:16px 0 40px}
+@media(max-width:760px){section{display:block}aside{margin:auto;max-width:310px}article{padding:14px}}
+</style>
+<main><header><b>▣ &nbsp;TV Lab</b><small> / &nbsp; VEGA</small><span id=mode>CONNECTING</span></header>
+<h1>Device console</h1>
+<section><div><img id=screen alt="TV display"><p class=row><span>Use arrow keys, Enter and Esc to navigate.</span><button id=save style="margin-left:auto">↓ Screenshot</button></p>
+<article><h2>Test an app</h2>
+<div class=row><button id=upload>Install .vpkg</button><input hidden type=file id=file accept=".vpkg">
+<input id=app placeholder="com.example.tv.main" aria-label="Component ID" autocomplete=off>
+<button class=primary id=launch>Launch</button></div>
+<p class=row><button id=apps>Installed apps</button><button id=running>Running apps</button></p>
+<pre role=status id=log>Checking connection…</pre></article></div>
+<aside><h2>Remote</h2><div class=pad></div><div class=keys></div>
+<p>F1 Home &nbsp; · &nbsp; F2 Menu &nbsp; · &nbsp; F4 Play</p></aside></section>
+<footer><p>Agent access via MCP &nbsp; / &nbsp; Keep this device private. Screenshots may include account details.</p></footer></main>
+<script>
+const $=s=>document.querySelector(s),headers={'X-TV-Lab':'1'}
+let local, demo, latest, busy=false
+async function request(path,body){
+ const r=await fetch('/'+path,{method:body===undefined?'GET':'POST',headers,body})
+ if(!r.ok)throw Error((await r.json()).error||'Connection failed')
+ return path==='frame'?r.blob():r.json()
+}
+function controls(){for(let id of ['upload','app','launch'])$('#'+id).disabled=busy||demo!==false}
+async function send(path,body=''){
+ if(busy)return
+ busy=true;controls();$('#log').textContent=path+'…'
+ try{$('#log').textContent=(await request(path,body)).result}
+ catch(e){$('#log').textContent=e.message}
+ finally{busy=false;controls()}
+}
+const keys={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',Enter:'select',Escape:'back',F1:'home',F2:'menu',F3:'rewind',F4:'play',F5:'forward'}
+for(const [i,key] of ['', 'up','','left','select','right','','down','','back','home','menu','rewind','play','forward'].entries()){
+ const el=document.createElement(key?'button':'span')
+ if(key){el.textContent=({up:'↑',left:'←',right:'→',down:'↓',select:'OK',back:'Back',home:'Home',menu:'Menu',rewind:'◀◀',play:'▶ Ⅱ',forward:'▶▶'})[key]
+ el.setAttribute('aria-label',key);if(key==='select')el.className='primary';el.onclick=()=>send('key',key)}
+ $(i<9?'.pad':'.keys').append(el)
+}
+document.onkeydown=e=>{if(keys[e.key]&&e.target.tagName!=='INPUT'){e.preventDefault();send('key',keys[e.key])}}
+$('#apps').onclick=()=>send('apps');$('#running').onclick=()=>send('running')
+$('#launch').onclick=()=>send('launch',$('#app').value.trim())
+$('#upload').onclick=()=>$('#file').click()
+$('#file').onchange=e=>{const f=e.target.files[0];if(f&&f.size<=536870912&&f.name.endsWith('.vpkg'))send('install',f);else $('#log').textContent='Choose a .vpkg up to 512 MiB';e.target.value=''}
+$('#save').onclick=()=>{if(latest){let a=document.createElement('a');a.href=URL.createObjectURL(latest);a.download='tv-'+Date.now()+'.jpg';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}}
+async function refresh(){
+ try{
+ if(demo===undefined){const state=await request('status');demo=state.demo;local=state.local;controls();$('#log').textContent=demo?'Demo only. Connect a Vega device to test a package.':local?'Mac · '+state.architecture+' · Choose Installed apps or upload a matching .vpkg.':'Install a simulator build, then enter its component ID.'}
+ latest=await request('frame');let old=$('#screen').src;$('#screen').src=URL.createObjectURL(latest);if(old)URL.revokeObjectURL(old)
+ $('#mode').textContent=demo?'● LOCAL DEMO':local?'● MAC · VEGA VVD':'● CONNECTED'
+ }catch(e){demo=undefined;controls();$('#log').textContent=e.message;$('#mode').textContent='OFFLINE · RETRYING'}
+ setTimeout(refresh,document.hidden||demo===undefined?2000:450)
+}
+controls();refresh()
+</script></html>

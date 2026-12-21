@@ -1,0 +1,4 @@
+mcp>=1.12,<2
+Pillow>=11,<14
+pyobjc-framework-Quartz>=10; sys_platform == "darwin"
+zstandard>=0.23,<1

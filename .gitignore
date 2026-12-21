@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.vpkg
+*.png
+*.jpg
+.DS_Store
+/tv-lab.zip
+.codex/config.toml
+
+/results/
+.ruff_cache/
