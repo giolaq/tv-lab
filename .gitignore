@@ -9,3 +9,6 @@ __pycache__/
 
 /results/
 .ruff_cache/
+
+# Local video project, dependencies and raw captures
+/videos/

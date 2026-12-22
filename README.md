@@ -1,8 +1,26 @@
 # TV Lab for Amazon Vega
 
-Run a TV app on an isolated Vega Virtual Device in your own AWS account. Your local agent controls the remote and sees screenshots over MCP. TV Lab records evidence, returns a test exit code and removes the temporary stack.
+**Test a TV app with an AI agent on your Mac or in your own AWS account.** TV Lab installs a Vega package, launches it on Amazon’s Vega Virtual Device (VVD), and gives your agent a remote and screenshots through the Model Context Protocol (MCP).
 
-**MIT · Preview · macOS and Linux clients.** Verified on a real Apple Silicon VVD with SDK 0.24.12112. The AWS lifecycle has automated simulation coverage. A live EC2 boot, the SDK 2.0 guest and the paid agent integrations still need verification. See [live acceptance checks](#live-acceptance-checks).
+[![Test Vega apps without a physical TV. Watch the 36-second TV Lab walkthrough](https://raw.githubusercontent.com/giolaq/tv-lab/main/docs/tv-lab-cover.jpg)](https://github.com/giolaq/tv-lab/raw/refs/heads/main/docs/tv-lab.mp4)
+
+[Watch the 36-second walkthrough](https://github.com/giolaq/tv-lab/raw/refs/heads/main/docs/tv-lab.mp4) · [AWS test results](#what-we-tested-on-aws) · [Try the free demo](#try-the-sample) · [MIT license](LICENSE)
+
+## Choose your setup
+
+| Goal | Where it runs | What you need |
+| --- | --- | --- |
+| [Try the remote](#try-the-sample) | Local sample | Python, no AWS or Vega SDK |
+| [Test on a Mac](#run-the-real-emulator-on-macos) | Local VVD | Vega SDK and a matching build, typically aarch64 on Apple Silicon |
+| [Run a disposable test](#run-one-test) | AWS EC2 | AWS credentials and an x86_64 release package |
+| [Keep a lab open](#run-a-private-aws-lab) | AWS EC2 | The same AWS setup, with manual shutdown and deletion |
+
+## What you get
+
+- **A remote your agent can use.** Connect a vision-capable MCP client to send key presses, inspect the screen and check focus after each step.
+- **A fresh device for each cloud run.** Deploy your package through a private tunnel without opening an inbound port or uploading it to a public bucket.
+- **A test record you can share.** Review the screenshot timeline in a browser or use the JSON verdict and exit code in CI. Redact account details before sharing.
+- **Automatic cleanup requests.** The runner requests stack deletion on success, failure or interruption. Check the cleanup field in the report before you leave.
 
 ## Get the source
 
@@ -13,26 +31,31 @@ cd tv-lab
 
 ## Run one test
 
-From this repository with an authenticated AWS profile and a signed-in Claude Code CLI, run
+With the [prerequisites](#prerequisites) installed, substitute your profile and release package. Start with an offline check, then run the test with a signed-in Codex CLI.
 
 ```sh
-AWS_PROFILE=dev AWS_REGION=us-west-2 ./tvlab run ./my_tv_x86_64.vpkg --agent claude
+export AWS_PROFILE=dev AWS_REGION=us-east-1
+aws sts get-caller-identity
+./tvlab run app_x86_64.vpkg --plan
+
+# Creates billable AWS resources
+./tvlab run app_x86_64.vpkg --agent codex
 ```
 
-This creates billable resources. Confirm your account first with `AWS_PROFILE=dev aws sts get-caller-identity`. To inspect the component and plan without AWS or model calls, append `--plan`. The first run may download Python dependencies.
+Check the account and region before the last command. The offline plan reads the package without calling AWS or a model. The first run may download Python dependencies. Confirm your agent login before provisioning. An expired login can fail after the lab has already started incurring charges.
 
 ### Prerequisites
 
 - Python 3.11+ and [uv](https://docs.astral.sh/uv/) or a Python environment with `pip install -r requirements.txt`. The launcher prefers a checkout's `.venv`.
 - [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html), [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html), a region offering m7i.2xlarge, quota for eight standard vCPUs and a VPC. See [AWS setup](#run-a-private-aws-lab) for permissions, costs and SDK terms.
-- A trusted **x86_64 release** package built for Vega. The runner accepts a Zstandard-compressed tar .vpkg with a root manifest.toml up to 512 MiB per package. It reads the interactive component ID locally. Use `--component com.example.tv.main` for multiple components. Architecture checks use the filename, so verify the build target yourself. Use a self-contained app that can start without signing in.
+- A trusted **x86_64 release** package built for Vega. The runner accepts a Zstandard-compressed tar .vpkg with a root `manifest.toml`. The upload limit is 512 MiB per package. It reads the interactive component ID locally. Use `--component com.example.tv.main` for multiple components. Architecture checks use the filename, so verify the build target yourself. Use a self-contained app that can start without signing in.
 - For AI tests, a local vision-capable agent with its own authentication. Provider charges may apply. The process receives screenshots and app identifiers. Use synthetic accounts and review your provider's data policy. TV Lab does not ask for model API keys.
 
 ### Pick a test
 
 ```sh
-# Verify the plan and package offline
-./tvlab run app_x86_64.vpkg --plan
+# Run the default focus test with Claude Code
+./tvlab run app_x86_64.vpkg --agent claude
 
 # Smoke test only, no AI provider required
 ./tvlab run app_x86_64.vpkg
@@ -47,7 +70,7 @@ This creates billable resources. Confirm your account first with `AWS_PROFILE=de
 ./tvlab run app_aarch64.vpkg --local --agent ./examples/focus-agent
 ```
 
-The CLI checks the package before creating resources. It provisions a unique CloudFormation stack, waits for Systems Manager, opens a temporary loopback port, and checks the lab ID before sending the package. A 25-minute readiness deadline starts after stack creation. App bytes travel through the tunnel without an S3 bucket. The run closes the tunnel and requests deletion of its own stack ID on success, failure, Ctrl+C or SIGTERM. Local mode installs on the existing Mac device and leaves the app installed.
+The CLI checks the package before creating resources. It provisions a unique CloudFormation stack, waits for Systems Manager, opens a temporary loopback port, and checks the lab ID before sending the package. A 25-minute readiness deadline starts after stack creation. App bytes travel through the tunnel without an S3 bucket. The runner stops the local tunnel, requests SSM session termination when it can read the session ID, and requests deletion of its own stack ID on success, failure, Ctrl+C or SIGTERM. Local mode installs on the existing Mac device and leaves the app installed.
 
 The smoke test captures Home, startup and a frame after 30 seconds. It checks that the component remains listed as running and that the display differs from Home. Dark apps and animated backgrounds can confuse pixel checks. With an agent, the default objective is Right then Left with visual confirmation. Use `--task` to specify your own expected behavior. The reference adapter always does a fixed pixel comparison. A real agent has ten minutes to return a verdict. An agent pass requires recorded MCP screenshot evidence. The default task also requires navigation actions.
 
@@ -55,7 +78,7 @@ The smoke test captures Home, startup and a frame after 30 seconds. It checks th
 
 Each execution prints a private directory under `results/tv-lab-…/`. Open `index.html` for the screenshot timeline, or consume `report.json` in CI. Look for `passed: true` and, for AWS, `cleanup: deleted`. Exit code zero means the run and cleanup succeeded. Nonzero means check the report or the preflight error. Use `--results DIR` to change the parent directory. Keep the whole directory private. Logs, agent answers and screenshots may contain sensitive information.
 
-**Interrupted cleanup** — a hard kill, a disconnected machine, expired credentials or a failed create request can leave a stack behind. Check the printed stack name in the same account and region. Run `./tvlab destroy --name tv-lab-…` if it remains. The four-hour guest timer only stops compute when successfully installed. It does not delete storage or guarantee a spending limit. Configure AWS budgets separately.
+**Interrupted cleanup** — a hard kill, a disconnected machine, expired credentials or a failed create request can leave a stack behind. Check the printed stack name in the same account and region. Run `./tvlab destroy --name tv-lab-…` if it remains. If an SSM session remains active, match it to this run using the session ID in `tunnel.log` and close it with `aws ssm terminate-session --session-id SESSION_ID`. The four-hour guest timer only stops compute when successfully installed. It does not delete storage or guarantee a spending limit. Configure AWS budgets separately.
 
 ### Bring another agent
 
@@ -66,6 +89,20 @@ Pass `--agent ./path/to/executable`. TV Lab launches it in the private results d
 ```
 
 [examples/focus-agent](examples/focus-agent) is a working adapter. See the [Claude Code flags](https://code.claude.com/docs/en/cli-reference) and [Codex CLI options](https://developers.openai.com/codex/cli/reference/) for the built-in integrations. A CLI returning prose, fenced JSON or no screenshot fails closed. The runner strips AWS environment variables from the agent process. It does not sandbox arbitrary executables, disable all user-level agent integrations or prevent access to shared credential files. Use a trusted agent with a dedicated profile and an isolated test workstation. Only the runner provisions and uploads. The MCP server exposes navigation, screenshots, app listing, status and launch.
+
+## What we tested on AWS
+
+We launched the Multi TV x86_64 release on two fresh **m7i.2xlarge** instances in **us-east-1** using Vega SDK **2.0.15159**. The app stayed open past the 30-second check both times. The first run stopped when Claude Code rejected an expired login. In the second run, Codex used a custom MCP adapter to send **12 key presses** and inspect **13 screenshots**.
+
+| Check | Observed result |
+| --- | --- |
+| Provisioning and installation | CloudFormation created both labs. The package uploaded through the Session Manager tunnel and launched on the VVD. |
+| Right, then Left | The drawer closed and reopened. The selected label was invisible, so we could not verify exact focus restoration. |
+| Explore and Back | Down and Select opened Explore. Back reopened the drawer. Up and Select did not return to Home. |
+| Rendering | The Trending Movies heading appeared without tiles. We did not test playback, audio or DRM. |
+| Cleanup | Both stacks reached `DELETE_COMPLETE`. We verified termination and deletion of their disks, networks and IAM resources, and closed the remaining SSM sessions. |
+
+**Preview limitations.** Both live runs needed help dismissing the nested virtualization warning. The startup script now checks the active window title before dismissing that specific warning, and the runner explicitly requests SSM session termination. These changes have local checks but still need an unattended cloud run. The built-in Claude Code and Codex CLI paths also need full live verification. We tested the Mac workflow separately on Apple Silicon with SDK 0.24.12112.
 
 ### Live acceptance checks
 
@@ -130,14 +167,14 @@ The tools are `status`, `apps`, `launch`, `press` and `screenshot`. Installation
 
 Use these manual commands when you want a persistent session. The one-command runner handles these steps automatically.
 
-Install [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) and the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html). Use a sandbox account with CloudFormation, EC2, VPC, IAM role and instance profile creation, PassRole, SSM parameter read and Session Manager access. The optional logs command also uses Run Command. A separate stack per developer requires corresponding IAM access boundaries.
+Install [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) and the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html). Use a sandbox account with CloudFormation, EC2, VPC, IAM role and instance profile creation, PassRole, SSM parameter read and Session Manager access. Include permission to start and terminate Session Manager sessions. The optional logs command also uses Run Command. A separate stack per developer requires corresponding IAM access boundaries.
 
 Review [Amazon's Vega installation terms and prerequisites](https://developer.amazon.com/docs/vega/2.0/install-vega-sdk.html) before provisioning. The boot script downloads the installer directly from Amazon and requests SDK 2.0.15159 with the VVD enabled. The installer itself is fetched at boot and can change. Review it before adopting this in CI.
 
 **Up creates billable resources.** The default is an on-demand m7i.2xlarge in a supported zone with a public IPv4 address for outbound downloads, 64 GiB of encrypted gp3 storage and no inbound security group rules. Compute, IPv4, storage and data transfer can incur charges. Check regional prices and quotas. The guest schedules a shutdown four hours after each boot, even during active work. This timer depends on successful guest setup. Always verify the instance state and delete unused stacks. Storage persists while stopped.
 
 ```sh
-export AWS_PROFILE=your-profile AWS_REGION=us-west-2
+export AWS_PROFILE=your-profile AWS_REGION=us-east-1
 aws sts get-caller-identity
 ./tvlab up
 ./tvlab status
@@ -185,10 +222,6 @@ With the demo running in one terminal, run these checks in another.
 
 Before marking an AWS release verified, provision a clean stack, check the shutdown timer, install and launch a known x86_64 package, verify remote focus and MCP screenshots, stop and restart, then destroy and verify deletion. Record region, SDK version and failures without account identifiers.
 
-## License
-
-TV Lab code is [MIT licensed](LICENSE). This independent project does not bundle the Amazon SDK, device image, AWS software or user packages. Those components remain subject to their respective terms.
-
 ### Multi TV startup regression on Mac
 
 With the real VVD and console running, install a current arm64 release of Multi TV. Run the following from TV Lab in a test session. This stops the app, then uses an MCP stdio client to return Home, launch the component, check that its screen replaces the launcher, navigate Right and Left, check drawer restoration and verify the app stays on screen past the previous startup timeout.
@@ -202,3 +235,8 @@ vega device terminate-app -d VirtualDevice -a "$TVLAB_COMPONENT"
 Skip termination when the app is already stopped. The test writes launcher, startup, right, left and stable JPEGs in the current directory. Use a test profile. Screenshot differences are a visual smoke check for the default VVD window layout. Inspect the captures when changing themes or layouts. This check does not exercise playback.
 
 For a fresh package, use a checkout of the Multi TV monorepo in a path without spaces, with its dependencies installed and Vega SDK 0.24.12112 active. From apps/vega run `./node_modules/.bin/react-native build-vega --build-type Release --reset-cache`. Install the new `build/aarch64-release/vega_aarch64.vpkg` even when the version string matches an earlier build.
+
+
+## License
+
+TV Lab code is [MIT licensed](LICENSE). The video illustrates a test with Multi TV. Third-party names, app imagery and marks belong to their respective owners. This independent project does not distribute the Amazon SDK, device image, AWS software or user packages.
