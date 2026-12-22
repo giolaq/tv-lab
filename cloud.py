@@ -3,6 +3,7 @@
 import contextlib
 import http.client
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -56,6 +57,27 @@ def ready(port, name):
 
 
 @contextlib.contextmanager
+def tunnel_session(aws, cmd, folder):
+    """Close the specific SSM session, even if its local plugin was killed."""
+    log_path = folder / "tunnel.log"
+    try:
+        with log_path.open("w") as log, process(cmd, stdout=log, stderr=log) as child:
+            yield child
+    finally:
+        if log_path.exists():
+            match = re.search(
+                r"Starting session with SessionId:\s*([A-Za-z0-9_.@+=,-]+)",
+                log_path.read_text(errors="replace"),
+            )
+            if match:
+                try:
+                    aws("ssm", "terminate-session", "--session-id", match[1])
+                except subprocess.CalledProcessError:
+                    # Already closed by the plugin, or no permission. Still delete EC2.
+                    print("Could not confirm session close. Check SSM session history.")
+
+
+@contextlib.contextmanager
 def lab(aws, create, name, report, folder):
     account = aws("sts", "get-caller-identity", "--query", "Account")
     print(f"Creating {name} in AWS account {account}", flush=True)
@@ -97,10 +119,7 @@ def lab(aws, create, name, report, folder):
             "--parameters",
             f"portNumber=8765,localPortNumber={port}",
         ]
-        with (
-            (folder / "tunnel.log").open("w") as log,
-            process(cmd, stdout=log, stderr=log) as tunnel,
-        ):
+        with tunnel_session(aws, cmd, folder) as tunnel:
             while not ready(port, name):
                 if tunnel.poll() is not None:
                     raise RuntimeError("SSM tunnel exited. See tunnel.log")

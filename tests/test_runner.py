@@ -81,6 +81,20 @@ class RunnerTests(unittest.TestCase):
                 )
                 self.assertEqual(report["cleanup"], "deleted")
 
+    def test_session_close_on_failure(self):
+        from contextlib import contextmanager
+
+        @contextmanager
+        def plugin(cmd, stdout, **kwargs):
+            stdout.write("Starting session with SessionId: tester-1234.abc\n")
+            yield Mock()
+
+        aws = Mock()
+        with patch("cloud.process", plugin), self.assertRaises(TimeoutError):
+            with cloud.tunnel_session(aws, [], self.folder):
+                raise TimeoutError
+        aws.assert_called_once_with("ssm", "terminate-session", "--session-id", "tester-1234.abc")
+
     def test_creation_collision_does_not_delete(self):
         aws = Mock(return_value="account")
         create = Mock(side_effect=RuntimeError("AlreadyExists"))
