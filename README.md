@@ -2,9 +2,7 @@
 
 **Test a TV app with an AI agent on your Mac or in your own AWS account.** TV Lab installs a Vega package, launches it on Amazon’s Vega Virtual Device (VVD), and gives your agent a remote and screenshots through the Model Context Protocol (MCP).
 
-[![Test Vega apps without a physical TV. Watch the 36-second TV Lab walkthrough](https://raw.githubusercontent.com/giolaq/tv-lab/main/docs/tv-lab-cover.jpg)](https://github.com/giolaq/tv-lab/raw/refs/heads/main/docs/tv-lab.mp4)
-
-[Watch the 36-second walkthrough](https://github.com/giolaq/tv-lab/raw/refs/heads/main/docs/tv-lab.mp4) · [AWS test results](#what-we-tested-on-aws) · [Try the free demo](#try-the-sample) · [MIT license](LICENSE)
+[AWS test results](#what-we-tested-on-aws) · [Try the free demo](#try-the-sample) · [MIT license](LICENSE)
 
 ## Choose your setup
 
